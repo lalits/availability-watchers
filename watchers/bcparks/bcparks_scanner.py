@@ -20,7 +20,7 @@ BASE = "https://camping.bcparks.ca/api/availability/map"
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")  # ntfy.sh topic, keep it private
 POLL_SECONDS = 240          # base poll interval (plus jitter)
 PARTY_SIZE = 1              # example value
-STOP_AFTER = "2030-07-07T12:00:00"  # no point scanning past midday Sunday
+STOP_AFTER = "2030-08-03T20:00:00"  # no point scanning past midday Sunday
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "scanner_state.json")
@@ -34,9 +34,11 @@ PARKS = [
 
 # (label, startDate, endDate): end date is checkout day (example dates)
 WINDOWS = [
-    ("Fri+Sat+Sun nights", "2030-07-05", "2030-07-08"),
-    ("Sat+Sun nights", "2030-07-06", "2030-07-08"),
-    ("Sat night only", "2030-07-06", "2030-07-07"),
+    ("Fri-Tue 4 nights (Mon night incl)", "2030-08-02", "2030-08-06"),
+    ("Sat-Tue 3 nights (Mon night incl)", "2030-08-03", "2030-08-06"),
+    ("Fri+Sat+Sun nights", "2030-08-02", "2030-08-05"),
+    ("Sat+Sun nights", "2030-08-03", "2030-08-05"),
+    ("Sat night only", "2030-08-03", "2030-08-04"),
 ]
 
 logging.basicConfig(
@@ -118,7 +120,7 @@ def main():
     state = load_state()
     if not state.get("_started"):
         notify("BC Parks scanner is live",
-               "Watching %d parks for weekend openings. "
+               "Watching %d parks for long weekend openings. "
                "This is a test notification - you're subscribed correctly." % len(PARKS),
                priority="default")
         state["_started"] = True
