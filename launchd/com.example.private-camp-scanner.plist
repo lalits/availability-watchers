@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.example.private-camp-scanner</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>/path/to/availability-watchers/watchers/checkfront/private_camp_scanner.py</string>
+    </array>
+    <key>UserName</key><string>youruser</string>
+    <key>WorkingDirectory</key><string>/path/to/availability-watchers/watchers/checkfront</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key>
+    <dict><key>SuccessfulExit</key><false/></dict>
+    <key>StandardOutPath</key><string>/path/to/availability-watchers/watchers/checkfront/private_daemon_stdout.log</string>
+    <key>StandardErrorPath</key><string>/path/to/availability-watchers/watchers/checkfront/private_daemon_stderr.log</string>
+</dict>
+</plist>
