@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.macstudio-refurb</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/path/to/availability-watchers/watchers/mac_studio/mac_studio_refurb_check.py</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>/path/to/availability-watchers/watchers/mac_studio/daemon_stdout.log</string>
+  <key>StandardErrorPath</key><string>/path/to/availability-watchers/watchers/mac_studio/daemon_stderr.log</string>
+  <key>UserName</key><string>youruser</string>
+</dict>
+</plist>
