@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.psvr2-price-check</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/path/to/availability-watchers/watchers/psstore/psvr2_price_check.py</string>
+  </array>
+  <key>UserName</key><string>youruser</string>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>23</integer></dict>
+  <key>StandardErrorPath</key><string>/path/to/availability-watchers/watchers/psstore/tracker.log</string>
+</dict>
+</plist>
