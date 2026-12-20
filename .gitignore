@@ -1,0 +1,19 @@
+# real configuration and secrets
+config.json
+sites_metadata.json
+.env
+*.env
+*.secret
+
+# state and logs written by the watchers
+*_state.json
+*.log
+*.log.*
+*.bak*
+
+# python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
