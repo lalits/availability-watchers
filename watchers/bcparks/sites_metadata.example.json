@@ -1,0 +1,26 @@
+{
+  "Example Lake Park": {
+    "rl": -2147480001,
+    "tier": "core",
+    "loops": {
+      "-2147480101": "Lakeside Loop",
+      "-2147480102": "Forest Loop"
+    },
+    "sites": {
+      "-2147470001": {"n": "L1", "loop": "Lakeside Loop", "mid": -2147480101, "priv": 2, "wf": true, "wi": false},
+      "-2147470002": {"n": "L2", "loop": "Lakeside Loop", "mid": -2147480101, "priv": 1, "wf": false, "wi": false},
+      "-2147470003": {"n": "F7", "loop": "Forest Loop", "mid": -2147480102, "priv": 4, "wf": false, "wi": false},
+      "-2147470004": {"n": "W1", "loop": "Forest Loop", "mid": -2147480102, "priv": 3, "wf": false, "wi": true}
+    }
+  },
+  "Example Island Park": {
+    "rl": -2147480002,
+    "tier": "ferry",
+    "loops": {
+      "-2147480201": "Main Loop"
+    },
+    "sites": {
+      "-2147470101": {"n": "12", "loop": "Main Loop", "mid": -2147480201, "priv": 0, "wf": false, "wi": false}
+    }
+  }
+}

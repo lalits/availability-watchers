@@ -1,0 +1,23 @@
+{
+  "stop_after": "2030-08-03T12:00:00",
+  "windows": [
+    {"label": "Sat-Tue 3 nights", "start": "2030-08-03", "end": "2030-08-06"},
+    {"label": "Sat-Mon 2 nights", "start": "2030-08-03", "end": "2030-08-05"}
+  ],
+  "targets": [
+    {
+      "label": "Example Campground - Non-Serviced Tent",
+      "host": "example-campground.checkfront.com",
+      "category_id": 1,
+      "view": "",
+      "note": ""
+    },
+    {
+      "label": "Riverside Example - Tent Only",
+      "host": "riverside-example.checkfront.com",
+      "category_id": 3,
+      "view": "H",
+      "note": "Confirm the vehicle is allowed at the pad before booking."
+    }
+  ]
+}

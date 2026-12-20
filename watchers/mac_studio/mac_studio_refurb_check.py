@@ -24,10 +24,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "macstudio_state.json")
 LOG_FILE = os.path.join(HERE, "macstudio.log")
 
-logging.basicConfig(level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
-    handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()])
 log = logging.getLogger("macstudio")
+
+
+def setup_logging():
+    logging.basicConfig(level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()])
 
 
 def fetch_tiles(url):
@@ -133,6 +136,9 @@ def owc_studios():
 
 
 def notify(title, message, priority, click, tags):
+    if not NTFY_TOPIC:
+        log.warning("NTFY_TOPIC not set, not sending: %s", title)
+        return
     req = urllib.request.Request("https://ntfy.sh/" + NTFY_TOPIC,
         data=message.encode(),
         headers={"User-Agent": UA, "Title": title, "Priority": priority,
@@ -153,6 +159,7 @@ def load_state():
 
 
 def main():
+    setup_logging()
     state = load_state()
     if not state.get("_started"):
         notify("Mac Studio refurb watcher live",

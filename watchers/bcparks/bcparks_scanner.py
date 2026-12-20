@@ -3,7 +3,8 @@
 
 Polls the availability grid for a set of parks/date windows and pushes an
 ntfy.sh notification the moment a previously-full park shows an opening.
-Stdlib only; runs on Python 3.8+.
+Parks, windows, party size and the stop time come from config.json (see
+config.example.json). Stdlib only; runs on Python 3.8+.
 """
 import json
 import logging
@@ -19,41 +20,37 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
 BASE = "https://camping.bcparks.ca/api/availability/map"
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")  # ntfy.sh topic, keep it private
 POLL_SECONDS = 240          # base poll interval (plus jitter)
-PARTY_SIZE = 1              # example value
-STOP_AFTER = "2030-08-03T20:00:00"  # no point scanning past midday Sunday
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG_FILE = os.environ.get("WATCHER_CONFIG") or os.path.join(HERE, "config.json")
 STATE_FILE = os.path.join(HERE, "scanner_state.json")
 LOG_FILE = os.path.join(HERE, "scanner.log")
 
-# (name, resourceLocationId, mapId): example entries, replace with your own
-PARKS = [
-    ("Alice Lake",      -2147483647, -2147483648),
-    ("Golden Ears",     -2147483606, -2147483576),
-]
-
-# (label, startDate, endDate): end date is checkout day (example dates)
-WINDOWS = [
-    ("Fri-Tue 4 nights (Mon night incl)", "2030-08-02", "2030-08-06"),
-    ("Sat-Tue 3 nights (Mon night incl)", "2030-08-03", "2030-08-06"),
-    ("Fri+Sat+Sun nights", "2030-08-02", "2030-08-05"),
-    ("Sat+Sun nights", "2030-08-03", "2030-08-05"),
-    ("Sat night only", "2030-08-03", "2030-08-04"),
-]
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
-    handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()],
-)
 log = logging.getLogger("bcparks")
 
 
-def fetch_availability(map_id, rl_id, start, end):
+def setup_logging():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()],
+    )
+
+
+def load_config(path=CONFIG_FILE):
+    """Return (parks, windows, stop_after, party_size) from the config file."""
+    with open(path) as f:
+        cfg = json.load(f)
+    parks = [(p["name"], int(p["resource_location_id"]), int(p["map_id"])) for p in cfg["parks"]]
+    windows = [(w["label"], w["start"], w["end"]) for w in cfg["windows"]]
+    return parks, windows, cfg["stop_after"], int(cfg.get("party_size", 1))
+
+
+def fetch_availability(map_id, rl_id, start, end, party_size=1):
     params = {
         "mapId": map_id, "resourceLocationId": rl_id, "bookingCategoryId": 0,
         "startDate": start, "endDate": end, "isReserving": "true",
-        "getDailyAvailability": "false", "partySize": PARTY_SIZE, "numEquipment": 1,
+        "getDailyAvailability": "false", "partySize": party_size, "numEquipment": 1,
         "equipmentCategoryId": -32768, "subEquipmentCategoryId": -32768,
         "filterData": "[]",
     }
@@ -84,6 +81,9 @@ def booking_url(rl, mp, start, end):
 
 
 def notify(title, message, priority="urgent", click=None):
+    if not NTFY_TOPIC:
+        log.warning("NTFY_TOPIC not set, not sending: %s", title)
+        return
     req = urllib.request.Request(
         "https://ntfy.sh/" + NTFY_TOPIC,
         data=message.encode(),
@@ -117,22 +117,25 @@ def save_state(state):
 
 
 def main():
+    setup_logging()
+    parks, windows, stop_after, party_size = load_config()
     state = load_state()
     if not state.get("_started"):
         notify("BC Parks scanner is live",
-               "Watching %d parks for long weekend openings. "
-               "This is a test notification - you're subscribed correctly." % len(PARKS),
+               "Watching %d parks x %d windows for openings. "
+               "This is a test notification - you're subscribed correctly."
+               % (len(parks), len(windows)),
                priority="default")
         state["_started"] = True
         save_state(state)
 
     consecutive_errors = 0
-    while datetime.now() < datetime.fromisoformat(STOP_AFTER):
-        for name, rl, mp in PARKS:
-            for label, start, end in WINDOWS:
+    while datetime.now() < datetime.fromisoformat(stop_after):
+        for name, rl, mp in parks:
+            for label, start, end in windows:
                 key = "%s|%s" % (name, label)
                 try:
-                    data = fetch_availability(mp, rl, start, end)
+                    data = fetch_availability(mp, rl, start, end, party_size)
                     consecutive_errors = 0
                 except Exception as e:
                     consecutive_errors += 1
@@ -157,7 +160,7 @@ def main():
         save_state(state)
         log.info("cycle done, all parks checked")
         time.sleep(POLL_SECONDS + random.randint(0, 60))
-    log.info("past %s, scanner exiting", STOP_AFTER)
+    log.info("past %s, scanner exiting", stop_after)
     notify("BC Parks scanner finished", "Scan window ended; the scanner shut itself down.",
            priority="default")
 

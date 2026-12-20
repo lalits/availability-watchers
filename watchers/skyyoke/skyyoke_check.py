@@ -58,6 +58,9 @@ def main():
     new = [h for h in hits if h[1] not in state["seen"]]
     if new:
         msg = "TCA Sky Yoke sighting:\n" + "\n".join("%s -> %s" % h for h in new)
+        if not NTFY:
+            print("NTFY_TOPIC not set, not sending:\n" + msg)
+            return  # state untouched, so the hit alerts once a topic is set
         req = urllib.request.Request("https://ntfy.sh/" + NTFY, data=msg.encode(),
             headers={"User-Agent": UA, "Title": "TCA Sky Yoke is BUYABLE",
                      "Priority": "high", "Tags": "airplane,shopping_cart",

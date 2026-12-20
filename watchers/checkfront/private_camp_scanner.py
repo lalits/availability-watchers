@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Private campground (Checkfront) availability poller.
 
-Watches tent categories on Checkfront-hosted booking pages for the date
-windows below. Alerts to the same ntfy topic as the BC Parks scanner.
+Watches categories on Checkfront-hosted booking pages for the date windows
+in config.json (see config.example.json) and alerts an ntfy topic when a
+site that was not bookable on the previous poll shows up.
 Stdlib only, Python 3.8+.
 """
 import json, logging, os, random, re, sys, time, urllib.parse, urllib.request
@@ -11,29 +12,28 @@ from datetime import datetime
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")  # ntfy.sh topic, keep it private
-STOP_AFTER = "2030-08-03T12:00:00"
 POLL_SECONDS = 600  # 10 min - be gentle with small businesses
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG_FILE = os.environ.get("WATCHER_CONFIG") or os.path.join(HERE, "config.json")
 STATE_FILE = os.path.join(HERE, "private_scanner_state.json")
 LOG_FILE = os.path.join(HERE, "private_scanner.log")
 
-# example dates
-WINDOWS = [("Sat-Tue 3 nights", "2030-08-03", "2030-08-06"),
-           ("Sat-Mon 2 nights", "2030-08-03", "2030-08-05")]
-
-TARGETS = [
-    # (label, host, category_id, view, note): example entries, replace with your own
-    ("Example Campground - Non-Serviced Tent", "example-campground.checkfront.com", 1, "", ""),
-    ("Example Campground - Adult-Only Tent", "example-campground.checkfront.com", 2, "", "18+ only sites."),
-    ("Riverside Example - Tent Only", "riverside-example.checkfront.com", 3, "H",
-     "RIVERSIDE. Caution: 'tent only' may not allow the vehicle at the pad - confirm before booking."),
-]
-
-logging.basicConfig(level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
-    handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()])
 log = logging.getLogger("privcamp")
+
+def setup_logging():
+    logging.basicConfig(level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()])
+
+def load_config(path=CONFIG_FILE):
+    """Return (targets, windows, stop_after) from the config file."""
+    with open(path) as f:
+        cfg = json.load(f)
+    targets = [(t["label"], t["host"], t["category_id"], t.get("view", ""), t.get("note", ""))
+               for t in cfg["targets"]]
+    windows = [(w["label"], w["start"], w["end"]) for w in cfg["windows"]]
+    return targets, windows, cfg["stop_after"]
 
 def fetch(host, cat, view, start, end):
     params = {"filter_item_id": "", "customer_id": "", "date": "", "cacheable": 1,
@@ -73,6 +73,9 @@ def available_sites(html, view):
     return out
 
 def notify(title, message, click):
+    if not NTFY_TOPIC:
+        log.warning("NTFY_TOPIC not set, not sending: %s", title)
+        return
     req = urllib.request.Request("https://ntfy.sh/" + NTFY_TOPIC,
         data=message.encode(),
         headers={"User-Agent": UA, "Title": title, "Priority": "max",
@@ -83,24 +86,31 @@ def notify(title, message, click):
     except Exception as e:
         log.error("ntfy failed: %s", e)
 
+def save_state(state):
+    with open(STATE_FILE, "w") as f:
+        json.dump(state, f)
+
 def main():
-    if datetime.now() >= datetime.fromisoformat(STOP_AFTER):
-        log.info("started past STOP_AFTER; exiting")
+    setup_logging()
+    targets, windows, stop_after = load_config()
+    if datetime.now() >= datetime.fromisoformat(stop_after):
+        log.info("started past stop_after; exiting")
         sys.exit(0)
     try:
-        state = json.load(open(STATE_FILE))
+        with open(STATE_FILE) as f:
+            state = json.load(f)
     except Exception:
         state = {}
     if not state.get("_started"):
         notify("Private campground poller live",
-               "Watching %d Checkfront categories x %d windows." % (len(TARGETS), len(WINDOWS)),
-               "https://%s/reserve/" % TARGETS[0][1])
+               "Watching %d Checkfront categories x %d windows." % (len(targets), len(windows)),
+               "https://%s/reserve/" % targets[0][1])
         state["_started"] = True
-        json.dump(state, open(STATE_FILE, "w"))
+        save_state(state)
     errors = 0
-    while datetime.now() < datetime.fromisoformat(STOP_AFTER):
-        for label, host, cat, view, note in TARGETS:
-            for wlabel, start, end in WINDOWS:
+    while datetime.now() < datetime.fromisoformat(stop_after):
+        for label, host, cat, view, note in targets:
+            for wlabel, start, end in windows:
                 key = "%s|%s" % (label, wlabel)
                 try:
                     d = fetch(host, cat, view, start, end)
@@ -126,12 +136,12 @@ def main():
                     notify("PRIVATE OPENING: %s" % label, msg, url)
                 state[key] = avail
                 time.sleep(3 + random.random() * 2)
-        json.dump(state, open(STATE_FILE, "w"))
-        log.info("cycle done (%d targets x %d windows)", len(TARGETS), len(WINDOWS))
+        save_state(state)
+        log.info("cycle done (%d targets x %d windows)", len(targets), len(windows))
         time.sleep(POLL_SECONDS + random.randint(0, 60))
-    log.info("past %s, exiting", STOP_AFTER)
+    log.info("past %s, exiting", stop_after)
     notify("Private campground poller finished", "Scan window ended.",
-           "https://camping.bcparks.ca")
+           "https://%s/reserve/" % targets[0][1])
 
 if __name__ == "__main__":
     main()
