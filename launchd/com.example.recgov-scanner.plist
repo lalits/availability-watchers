@@ -3,6 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>Label</key><string>com.example.recgov-scanner</string>
+    <key>EnvironmentVariables</key>
+    <dict><key>NTFY_TOPIC</key><string>your-private-topic</string></dict>
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/python3</string>

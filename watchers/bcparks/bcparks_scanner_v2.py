@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """BC Parks cancellation scanner v2 - site-level, desirability-labeled.
 
-Scans loop maps for the parks in sites_metadata.json x 2 windows (Fri arrivals
-only - long-weekend arrival-day rules block Sat/Sun check-ins). Alerts name
-exact sites with LAKESIDE / PRIVATE INTERIOR / STANDARD labels. Walk-in sites
-excluded (the vehicle has to be at the site). Stdlib only, Python 3.8+.
+Scans loop maps for the parks in sites_metadata.json x the windows in
+config.json. Alerts name exact sites with LAKESIDE / PRIVATE INTERIOR /
+STANDARD labels. Walk-in sites are excluded. Stdlib only, Python 3.8+.
 """
 import json, logging, os, random, sys, time, urllib.parse, urllib.request
 from datetime import datetime
@@ -13,39 +12,31 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 BASE = "https://camping.bcparks.ca/api/availability/map"
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")  # ntfy.sh topic, keep it private
-STOP_AFTER = "2030-08-03T12:00:00"
 REQUEST_SPACING = 2.2   # seconds between API calls
 CYCLE_PAUSE = 60        # extra pause between cycles
-PARTY_SIZE = 1          # example value
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-META_FILE = os.path.join(HERE, "sites_metadata.json")
+CONFIG_FILE = os.environ.get("WATCHER_CONFIG") or os.path.join(HERE, "config.json")
+META_FILE = os.environ.get("SITES_METADATA") or os.path.join(HERE, "sites_metadata.json")
 STATE_FILE = os.path.join(HERE, "scanner_v2_state.json")
 LOG_FILE = os.path.join(HERE, "scanner_v2.log")
+DEFAULT_FERRY_NOTE = "FERRY REQUIRED - check BC Ferries before booking."
 
-# example dates
-WINDOWS = [
-    ("Fri-Tue 4 nights", "2030-08-02", "2030-08-06"),
-    ("Fri-Mon 3 nights", "2030-08-02", "2030-08-05"),
-]
-# example notes and favourites, replace with your own
-FAR_NOTE = "FAR TIER: check for fire bans and verify lakeside position on map before booking."
-FERRY_NOTES = {
-    "Example Island Park": "FERRY REQUIRED: check sailing times and reserve the ferry before booking.",
-}
-FAVE_PARKS = {"Alice Lake", "Golden Ears"}
-
-logging.basicConfig(level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
-    handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()])
 log = logging.getLogger("bcparks2")
 
-META = json.load(open(META_FILE))
+def setup_logging():
+    logging.basicConfig(level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[logging.FileHandler(LOG_FILE), logging.StreamHandler()])
 
-def fetch(map_id, rl_id, start, end):
+def load_json(path):
+    with open(path) as f:
+        return json.load(f)
+
+def fetch(map_id, rl_id, start, end, party_size=1):
     params = {"mapId": map_id, "resourceLocationId": rl_id, "bookingCategoryId": 0,
         "startDate": start, "endDate": end, "isReserving": "true",
-        "getDailyAvailability": "false", "partySize": PARTY_SIZE, "numEquipment": 1,
+        "getDailyAvailability": "false", "partySize": party_size, "numEquipment": 1,
         "equipmentCategoryId": -32768, "subEquipmentCategoryId": -32768, "filterData": "[]"}
     url = BASE + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -60,6 +51,9 @@ def booking_url(rl, mp, start, end):
             "&equipmentId=-32768&subEquipmentId=-32768" % (rl, mp, start, end, nights))
 
 def notify(title, message, priority="urgent", click=None, tags="tent,rotating_light"):
+    if not NTFY_TOPIC:
+        log.warning("NTFY_TOPIC not set, not sending: %s", title)
+        return
     req = urllib.request.Request("https://ntfy.sh/" + NTFY_TOPIC,
         data=message.encode(),
         headers={"User-Agent": UA, "Title": title, "Priority": priority, "Tags": tags,
@@ -79,10 +73,10 @@ def classify(site, tier):
         return 1, "PRIVATE INTERIOR"
     return 2, "STANDARD"
 
-def loop_targets():
+def loop_targets(meta):
     """(park, rl, tier, loop_mid, loop_name, {rid: site}) for loops that contain drive-in sites."""
     out = []
-    for park, m in META.items():
+    for park, m in meta.items():
         by_loop = {}
         for rid, s in m["sites"].items():
             if s["wi"]:
@@ -92,38 +86,58 @@ def loop_targets():
             out.append((park, m["rl"], m["tier"], mid, m["loops"].get(str(mid)) or m["loops"].get(mid, "?"), sites))
     return out
 
+def priority_and_tags(best_rank, favourite):
+    """ntfy priority and tags for the best new site in an alert."""
+    if favourite:
+        prio = {0: "max", 1: "max", 2: "high"}[best_rank]
+        tags = {0: "star,tent,ocean", 1: "star,tent,evergreen_tree", 2: "star,tent"}[best_rank]
+    else:
+        prio = {0: "max", 1: "high", 2: "default"}[best_rank]
+        tags = {0: "tent,ocean", 1: "tent,evergreen_tree", 2: "tent"}[best_rank]
+    return prio, tags
+
 def load_state():
     try:
-        return json.load(open(STATE_FILE))
+        return load_json(STATE_FILE)
     except Exception:
         return {}
 
 def save_state(state):
-    json.dump(state, open(STATE_FILE, "w"))
+    with open(STATE_FILE, "w") as f:
+        json.dump(state, f)
 
 def main():
-    if datetime.now() >= datetime.fromisoformat(STOP_AFTER):
-        log.info("started past STOP_AFTER; exiting cleanly (daemon will not respawn)")
+    setup_logging()
+    cfg = load_json(CONFIG_FILE)
+    stop_after = cfg["stop_after"]
+    windows = [(w["label"], w["start"], w["end"]) for w in cfg["windows"]]
+    party_size = int(cfg.get("party_size", 1))
+    fave_parks = set(cfg.get("favourite_parks", []))
+    far_note = cfg.get("far_note", "")
+    ferry_notes = cfg.get("ferry_notes", {})
+    if datetime.now() >= datetime.fromisoformat(stop_after):
+        log.info("started past stop_after; exiting cleanly (daemon will not respawn)")
         sys.exit(0)
-    targets = loop_targets()
+    meta = load_json(META_FILE)
+    targets = loop_targets(meta)
     n_sites = sum(len(t[5]) for t in targets)
     state = load_state()
     if not state.get("_started"):
         notify("BC Parks scanner v2 live",
                "Site-level scan: %d parks, %d loops, %d drive-in sites, %d windows. "
                "Labels: LAKESIDE / PRIVATE INTERIOR / STANDARD. Walk-ins excluded." %
-               (len(META), len(targets), n_sites, len(WINDOWS)), priority="default", tags="white_check_mark")
+               (len(meta), len(targets), n_sites, len(windows)), priority="default", tags="white_check_mark")
         state["_started"] = True
         save_state(state)
-    log.info("v2 scanning %d loops (%d drive-in sites) across %d parks", len(targets), n_sites, len(META))
+    log.info("v2 scanning %d loops (%d drive-in sites) across %d parks", len(targets), n_sites, len(meta))
 
     errors = 0
-    while datetime.now() < datetime.fromisoformat(STOP_AFTER):
+    while datetime.now() < datetime.fromisoformat(stop_after):
         for park, rl, tier, mid, loop_name, sites in targets:
-            for wlabel, start, end in WINDOWS:
+            for wlabel, start, end in windows:
                 key = "%s|%s|%s" % (park, mid, wlabel)
                 try:
-                    data = fetch(int(mid), rl, start, end)
+                    data = fetch(int(mid), rl, start, end, party_size)
                     errors = 0
                 except Exception as e:
                     errors += 1
@@ -144,26 +158,21 @@ def main():
                     ranked = sorted(((classify(sites[r], tier), sites[r]["n"]) for r in new))
                     best_rank = ranked[0][0][0]
                     parts = ["%s %s" % (lbl, n) for ((rk, lbl), n) in ranked]
-                    if park in FAVE_PARKS:
-                        prio = {0: "max", 1: "max", 2: "high"}[best_rank]
-                        tags = {0: "star,tent,ocean", 1: "star,tent,evergreen_tree", 2: "star,tent"}[best_rank]
-                    else:
-                        prio = {0: "max", 1: "high", 2: "default"}[best_rank]
-                        tags = {0: "tent,ocean", 1: "tent,evergreen_tree", 2: "tent"}[best_rank]
+                    prio, tags = priority_and_tags(best_rank, park in fave_parks)
                     msg = "%s - %s (%s): %s. Tap to book NOW." % (park, loop_name, wlabel, "; ".join(parts))
-                    if tier == "far":
-                        msg += " " + FAR_NOTE
+                    if tier == "far" and far_note:
+                        msg += " " + far_note
                     elif tier == "ferry":
-                        msg += " " + FERRY_NOTES.get(park, "FERRY REQUIRED - check BC Ferries before booking.")
+                        msg += " " + ferry_notes.get(park, DEFAULT_FERRY_NOTE)
                     log.info("OPENING %s -> %s", key, parts)
                     notify("OPENING: %s (%s)" % (park, wlabel), msg,
                            priority=prio, click=booking_url(rl, int(mid), start, end), tags=tags)
                 state[key] = avail
                 time.sleep(REQUEST_SPACING + random.random())
         save_state(state)
-        log.info("cycle done (%d loops x %d windows)", len(targets), len(WINDOWS))
+        log.info("cycle done (%d loops x %d windows)", len(targets), len(windows))
         time.sleep(CYCLE_PAUSE + random.randint(0, 30))
-    log.info("past %s, exiting", STOP_AFTER)
+    log.info("past %s, exiting", stop_after)
     notify("BC Parks scanner v2 finished", "Scan window ended.", priority="default", tags="checkered_flag")
 
 if __name__ == "__main__":

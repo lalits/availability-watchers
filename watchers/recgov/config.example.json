@@ -1,0 +1,9 @@
+{
+  "campground_id": "232466",
+  "campground_name": "Cougar Rock",
+  "stop_after": "2030-08-03T12:00:00",
+  "windows": [
+    {"checkin": "2030-08-02", "checkout": "2030-08-05"},
+    {"checkin": "2030-08-03", "checkout": "2030-08-05"}
+  ]
+}

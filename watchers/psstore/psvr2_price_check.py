@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """PSVR2 games price tracker - PS Store CA.
 
-Daily check of the game list below. Alerts an ntfy topic
-when a game goes on sale, the sale price changes, or a sale ends for a
-game that was discounted. Silent otherwise. Stdlib only.
+Daily check of the games in config.json (see config.example.json). Alerts an
+ntfy topic when a game goes on sale, the sale price changes, or a sale ends
+for a game that was discounted. Silent otherwise. Stdlib only.
 """
 import json, os, re, time, urllib.request
 
@@ -11,21 +11,17 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 NTFY = os.environ.get("NTFY_TOPIC", "")  # ntfy.sh topic, keep it private
 HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG_FILE = os.environ.get("WATCHER_CONFIG") or os.path.join(HERE, "config.json")
 STATE = os.path.join(HERE, "psvr2_state.json")
 
-# (short label, category, product id)
-GAMES = [
-    # example entries, replace with your own
-    ("Beat Saber",                "workout", "UP4882-PPSA14734_00-BEATSABERFULLPS5"),
-    ("Gran Turismo 7",            "racing",  "UP9000-PPSA01317_00-GT7STD0000000PS5"),
-    ("No Man's Sky",              "space",   "UP2034-PPSA02110_00-NOMANSSKYHG00001"),
-]
+def load_games(path=CONFIG_FILE):
+    """Return [(short label, category, product id)] from the config file."""
+    with open(path) as f:
+        cfg = json.load(f)
+    return [(g["label"], g.get("category", ""), g["product_id"]) for g in cfg["games"]]
 
-def fetch_price(pid):
+def parse_price(html):
     """Returns (basePrice, discountedPrice, pctOff) as ('$49.99', '$12.49', '-75%')."""
-    url = "https://store.playstation.com/en-ca/product/" + pid
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
     blocks = re.findall(r'"price":\{"__typename":"Price","basePrice":"([^"]+)","discountedPrice":"([^"]+)"', html)
     dollar = [(b, d) for b, d in blocks if b.startswith("$") and d.startswith("$")]
     if not dollar:
@@ -41,7 +37,16 @@ def fetch_price(pid):
         pass
     return base, disc, pct
 
+def fetch_price(pid):
+    url = "https://store.playstation.com/en-ca/product/" + pid
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+    return parse_price(html)
+
 def notify(title, msg, prio="default", tags="video_game", click=None):
+    if not NTFY:
+        print("NTFY_TOPIC not set, not sending: %s\n%s" % (title, msg))
+        return
     req = urllib.request.Request("https://ntfy.sh/" + NTFY, data=msg.encode(),
         headers={"User-Agent": UA, "Title": title, "Priority": prio, "Tags": tags,
                  "Click": click or "https://store.playstation.com/en-ca/"},
@@ -49,6 +54,7 @@ def notify(title, msg, prio="default", tags="video_game", click=None):
     urllib.request.urlopen(req, timeout=15).read()
 
 def main():
+    GAMES = load_games()
     try:
         state = json.load(open(STATE))
     except Exception:

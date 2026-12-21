@@ -1,0 +1,17 @@
+{
+  "stop_after": "2030-08-03T12:00:00",
+  "party_size": 1,
+  "windows": [
+    {"label": "Fri-Tue 4 nights", "start": "2030-08-02", "end": "2030-08-06"},
+    {"label": "Fri-Mon 3 nights", "start": "2030-08-02", "end": "2030-08-05"}
+  ],
+  "parks": [
+    {"name": "Alice Lake", "resource_location_id": -2147483647, "map_id": -2147483648},
+    {"name": "Golden Ears", "resource_location_id": -2147483606, "map_id": -2147483576}
+  ],
+  "favourite_parks": ["Alice Lake"],
+  "far_note": "FAR TIER: check for fire bans and verify lakeside position on map before booking.",
+  "ferry_notes": {
+    "Example Island Park": "FERRY REQUIRED: check sailing times and reserve the ferry before booking."
+  }
+}
